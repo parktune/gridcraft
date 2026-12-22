@@ -75,6 +75,7 @@ pub enum Icon {
     Find,
     Undo,
     Redo,
+    Reload,
     Save,
     Home,
     More,
@@ -509,6 +510,13 @@ fn paint_with(p: &Painter, rect: Rect, icon: Icon, c: Color32, pal: &Palette) {
                 Stroke::new(1.2, c),
             ));
             g.poly(&[(x(2.5), 7.5), (x(6.5), 4.5), (x(6.5), 9.5)], c);
+        }
+        Icon::Reload => {
+            // An open circle whose upper right end carries the arrow head.
+            let at = |deg: f32| (8.0 + 5.0 * deg.to_radians().cos(), 8.5 + 5.0 * deg.to_radians().sin());
+            let arc: Vec<(f32, f32)> = (0..=24).map(|i| at(-20.0 + 290.0 * i as f32 / 24.0)).collect();
+            g.line(&arc, c, 1.2);
+            g.poly(&[(8.0, 1.0), (12.0, 3.5), (8.0, 6.0)], c);
         }
         Icon::Save => {
             g.rect(2.5, 2.5, 11.0, 11.0, None, Some(c));

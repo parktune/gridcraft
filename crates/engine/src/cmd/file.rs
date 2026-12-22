@@ -12,6 +12,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(noundo "file.new", "New Workbook", ["File"], Some("Cmd+N"), "{sample?: \"budget\"|\"sales\"|\"grades\"}", always, new_workbook),
         cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path} | {name, base64}, plus {password} for a password-protected workbook, {modifyPassword} for one with a password to modify (or {readOnly: true} to open it without; Save then asks for a new file), and {csvAsText?: bool} to keep every csv/tsv/txt field as text, with no number or date conversion (xlsx, xlsm, xls import, xlsb and ods data import, csv, tsv, txt, json)", always, open),
+        cmd!(noundo "file.reload", "Reload from Disk", ["File"], None, "{force?: bool (drop unsaved changes; without it they are an error)} → {title, sheets, warnings}: reads the workbook's file again after another program changed it, keeping the sheet, selection and zoom; the undo history is cleared", can_reload, reload),
         cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?} (xlsx by default; .csv/.tsv/.json/.html/.pdf by extension) → {path, bytes, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported(s, "file.save", p, save)),
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path} (.xlsx, .csv, .tsv, .json, .html, or .pdf: a PDF of the active sheet) → {path, bytes, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported(s, "file.saveAs", p, save_as)),
         cmd!(query "file.saveBytes", "Encode Workbook", [], None, "{format?: xlsx|csv|tsv|json|html} → {base64, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported_bytes(s, p, save_bytes)),
@@ -71,15 +72,87 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
         s.ui_requests.push(crate::UiRequest::Dialog("open".into(), json!({})));
         return ok();
     };
-    let encrypted = gridcraft_xlsx::sniff(&bytes) == gridcraft_xlsx::Format::Encrypted;
+    let (doc, warnings) = read_document(s.region(), p, &name, &bytes, empty_placeholder, None)?;
+    // Replace an untouched blank Book1 like Excel does.
+    if s.documents().len() == 1
+        && s.active().is_some_and(|d| d.path.is_none() && !d.is_dirty() && d.undo.is_empty() && d.wb.sheets.iter().all(|sh| sh.cells.is_empty()))
+    {
+        s.close_document(0);
+    }
+    let i = s.add_document(doc);
+    show_warnings(s, &warnings);
+    let d = s.doc()?;
+    Ok(
+        json!({"index": i, "title": d.display_title(), "sheets": d.wb.sheets.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), "warnings": warnings}),
+    )
+}
+
+/// Whether the active workbook has a file to read again.
+pub fn can_reload(s: &Session) -> std::result::Result<(), String> {
+    has_doc(s)?;
+    super::not_grouping(s)?;
+    if s.active().is_some_and(|d| d.path.is_some()) { Ok(()) } else { Err("the workbook has no file to reload".into()) }
+}
+
+/// Read the active workbook's file again, in the same windows.
+fn reload(s: &mut Session, p: &Json) -> Result<Json> {
+    let old = s.doc()?;
+    if old.is_dirty() && !bool_param(p, "force").unwrap_or(false) {
+        return Err(bad("file.reload", "the workbook has unsaved changes; save them first, or pass `force` to drop them"));
+    }
+    let path = old.path.clone().ok_or_else(|| bad("file.reload", "the workbook has no file to reload"))?;
+    let bytes = crate::io::read_file(&path)?;
+    // An empty file is most likely one another program is still writing.
+    if bytes.is_empty() {
+        return Err(bad("file.reload", format!("'{path}' is empty")));
+    }
+    let params = json!({"path": path, "csvAsText": old.csv_as_text});
+    let (doc, warnings) = read_document(s.region(), &params, &path, &bytes, false, Some(&old.wb))?;
+    if doc.path.is_none() {
+        return Err(bad("file.reload", "the file is now of a kind that opens as a copy; open it with File › Open"));
+    }
+    s.replace_active_document(doc);
+    show_warnings(s, &warnings);
+    let d = s.doc()?;
+    Ok(json!({"title": d.display_title(), "sheets": d.wb.sheets.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), "warnings": warnings}))
+}
+
+/// Shows what opening a file could not keep. The decrypted-workbook notice is for the info bar,
+/// not a message box.
+fn show_warnings(s: &mut Session, warnings: &[String]) {
+    let shown: Vec<&str> = warnings.iter().map(String::as_str).filter(|w| *w != crate::io::DECRYPTED_NOTICE).collect();
+    if !shown.is_empty() {
+        let mut message = shown.iter().take(5).copied().collect::<Vec<_>>().join("\n\n");
+        if shown.len() > 5 {
+            message.push_str(&format!("\n\n{} additional import warnings.", shown.len() - 5));
+        }
+        s.ui_requests.push(crate::UiRequest::Message(message));
+    }
+}
+
+/// The document `bytes` hold, with what could not be kept. `p` takes `file.open`'s parameters.
+/// `reloading` is the open workbook this file is read again for: a password to modify it was
+/// already opened with isn't asked for again, and its sheets keep their identity by name.
+fn read_document(
+    region: &'static gridcraft_core::Region,
+    p: &Json,
+    name: &str,
+    bytes: &[u8],
+    empty_placeholder: bool,
+    reloading: Option<&gridcraft_model::Workbook>,
+) -> Result<(DocState, Vec<String>)> {
+    let csv_as_text = bool_param(p, "csvAsText").unwrap_or(false);
+    let encrypted = gridcraft_xlsx::sniff(bytes) == gridcraft_xlsx::Format::Encrypted;
     let (mut wb, warnings) = if empty_placeholder {
         (gridcraft_model::Workbook::new(), Vec::new())
     } else {
-        crate::io::open_bytes_with(&name, &bytes, str_param(p, "password"), bool_param(p, "csvAsText").unwrap_or(false))?
+        crate::io::open_bytes_with(name, bytes, str_param(p, "password"), csv_as_text)?
     };
     // A password to modify: the right one or a read-only open, or the workbook doesn't open.
     let mut read_only = false;
-    if let Some(hash) = wb.write_reservation.as_ref().and_then(|r| r.password.as_ref()) {
+    let reservation = wb.write_reservation.as_ref().and_then(|r| r.password.as_ref());
+    let answered = reloading.and_then(|old| old.write_reservation.as_ref()).and_then(|r| r.password.as_ref());
+    if let Some(hash) = reservation.filter(|hash| answered != Some(*hash)) {
         read_only = bool_param(p, "readOnly").unwrap_or(false);
         match str_param(p, "modifyPassword") {
             _ if read_only => {}
@@ -91,55 +164,44 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
         }
     }
     // DATEVALUE and TIMEVALUE must use the session region on the first opening-time recalc.
-    wb.region = s.region();
+    wb.region = region;
+    if let Some(old) = reloading {
+        for sheet in &mut wb.sheets {
+            if let Some(known) = old.sheets.iter().find(|o| o.name == sheet.name) {
+                std::sync::Arc::make_mut(sheet).uid = known.uid;
+            }
+        }
+    }
     wb.source_dir = str_param(p, "path").and_then(crate::io::source_dir);
     // What `CELL("filename")` reports (#1489). A workbook opened from bytes knows its name but
     // never a folder, so it reports `[name]Sheet` with none; an import reports the file it came
     // from, as Excel does, even though Save must still ask where to put the .xlsx.
     wb.source_path = match str_param(p, "path") {
         Some(path) => crate::io::source_path(path),
-        None => Some(std::path::PathBuf::from(&name)),
+        None => Some(std::path::PathBuf::from(name)),
     };
     let imported =
-        matches!(crate::io::FileKind::from_path(&name), Some(crate::io::FileKind::Ods | crate::io::FileKind::Xlsb | crate::io::FileKind::Xls))
-            || matches!(gridcraft_xlsx::sniff(&bytes), gridcraft_xlsx::Format::Ods | gridcraft_xlsx::Format::Xlsb | gridcraft_xlsx::Format::Xls);
+        matches!(crate::io::FileKind::from_path(name), Some(crate::io::FileKind::Ods | crate::io::FileKind::Xlsb | crate::io::FileKind::Xls))
+            || matches!(gridcraft_xlsx::sniff(bytes), gridcraft_xlsx::Format::Ods | gridcraft_xlsx::Format::Xlsb | gridcraft_xlsx::Format::Xls);
     let title = if imported {
-        format!("{} (imported).xlsx", std::path::Path::new(&name).file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or("Book"))
+        format!("{} (imported).xlsx", std::path::Path::new(name).file_stem().and_then(std::ffi::OsStr::to_str).unwrap_or("Book"))
     } else {
-        std::path::Path::new(&name).file_name().and_then(std::ffi::OsStr::to_str).unwrap_or("Book").to_string()
+        std::path::Path::new(name).file_name().and_then(std::ffi::OsStr::to_str).unwrap_or("Book").to_string()
     };
     // An import has no save target: ordinary Save must ask for a new destination. Neither does a
     // workbook decrypted with its password, so Save never replaces the encrypted original with
     // an unprotected copy.
     let path = str_param(p, "path").filter(|_| !imported && !encrypted && !read_only).map(str::to_string);
-    // Replace an untouched blank Book1 like Excel does.
-    if s.documents().len() == 1
-        && s.active().is_some_and(|d| d.path.is_none() && !d.is_dirty() && d.undo.is_empty() && d.wb.sheets.iter().all(|sh| sh.cells.is_empty()))
-    {
-        s.close_document(0);
-    }
     // Someone else may have made the file: its active content asks before it runs.
     let mut doc = DocState::new(wb, path, title, crate::Trust::FromFile);
     if read_only {
         doc.read_only_source = str_param(p, "path").map(str::to_string);
     }
-    if crate::io::FileKind::from_path(&name).is_none() && gridcraft_xlsx::sniff(&bytes) == gridcraft_xlsx::Format::Xlsx {
+    doc.csv_as_text = csv_as_text;
+    if crate::io::FileKind::from_path(name).is_none() && gridcraft_xlsx::sniff(bytes) == gridcraft_xlsx::Format::Xlsx {
         doc.content_kind = Some(crate::io::FileKind::Xlsx);
     }
-    let i = s.add_document(doc);
-    // The decrypted-workbook notice is for the info bar, not a message box.
-    let shown: Vec<&str> = warnings.iter().map(String::as_str).filter(|w| *w != crate::io::DECRYPTED_NOTICE).collect();
-    if !shown.is_empty() {
-        let mut message = shown.iter().take(5).copied().collect::<Vec<_>>().join("\n\n");
-        if shown.len() > 5 {
-            message.push_str(&format!("\n\n{} additional import warnings.", shown.len() - 5));
-        }
-        s.ui_requests.push(crate::UiRequest::Message(message));
-    }
-    let d = s.doc()?;
-    Ok(
-        json!({"index": i, "title": d.display_title(), "sheets": d.wb.sheets.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), "warnings": warnings}),
-    )
+    Ok((doc, warnings))
 }
 
 /// Whether two paths name one file, whatever their spelling (`./book.xlsx`, a symlink).

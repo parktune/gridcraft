@@ -14,6 +14,31 @@ impl SheetApp {
         self.after_engine();
     }
 
+    /// Reads the active workbook's file again (the title bar's Reload button), asking first when
+    /// that would drop unsaved changes.
+    pub fn reload_from_disk(&mut self) {
+        // A cell still being edited is an unsaved change too.
+        if !self.commit_edit(0, 0, false, false) {
+            return;
+        }
+        match self.session.active() {
+            Some(d) if d.is_dirty() => {
+                let title = d.display_title();
+                self.open_dialog("reloadChanges", json!({"title": title}));
+            }
+            _ => self.reload_now(false),
+        }
+    }
+
+    /// Runs `file.reload` and shows what the file could not keep, as opening it does.
+    pub(crate) fn reload_now(&mut self, force: bool) {
+        match self.run("file.reload", json!({"force": force})) {
+            Ok(r) => self.show_open_warnings(&r),
+            Err(e) => self.message = Some(("Reload from Disk".into(), clean_error(&e))),
+        }
+        self.after_engine();
+    }
+
     /// What follows a successful `file.open`: the workbook shows (not the Backstage), the Recent
     /// list (for a file on disk) and the open warnings notice. Shared by File › Open, the
     /// password dialog and the control channel.

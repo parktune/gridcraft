@@ -411,6 +411,20 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
                         }
                     });
                 }
+                "reloadChanges" => {
+                    let lang = app.ui.language;
+                    ui.label(d.values.get("title").and_then(Json::as_str).unwrap_or_default());
+                    ui.add(egui::Label::new(lang.tr("Reloading reads the file again. Changes made here that are not in the file will be lost.")).wrap());
+                    ui.horizontal(|ui| {
+                        if ui.button(lang.tr("Cancel")).clicked() {
+                            open = false;
+                        }
+                        if ui.button(lang.tr("Discard Changes and Reload")).clicked() {
+                            app.reload_now(true);
+                            open = false;
+                        }
+                    });
+                }
                 "saveLoss" => {
                     let lang = app.ui.language;
                     let pending = d.pending_save();

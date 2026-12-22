@@ -246,6 +246,9 @@ pub struct DocState {
     /// The Distinct Count PivotTable value fields (sheet, pivot, value) an .xlsx save has already
     /// told the user about (#3336), so only a field not yet disclosed raises the notice again.
     pub distinct_disclosed: Vec<(usize, usize, usize)>,
+    /// The file was opened with every csv/tsv/txt field kept as text (`csvAsText`), so reading it
+    /// again does the same.
+    pub csv_as_text: bool,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -418,6 +421,7 @@ impl DocState {
             edits: None,
             go_to_recent: vec![],
             distinct_disclosed: vec![],
+            csv_as_text: false,
         }
     }
     /// Report whether the current workbook differs from the last saved snapshot.
@@ -841,6 +845,20 @@ impl Session {
         let w = self.push_window(uid);
         self.activate_window(w);
         self.docs.len() - 1
+    }
+    /// Puts `new`, the active workbook's file read again, in the place of the active workbook: the
+    /// same document and windows, each still on its sheet and selection, with an empty history.
+    pub(crate) fn replace_active_document(&mut self, mut new: DocState) {
+        new.apply_region(self.region());
+        let Some(old) = self.docs.get_mut(self.active) else { return };
+        windows::keep_view(old, &mut new);
+        // The view isn't an edit: the workbook still matches its file.
+        cmd::extra::keep_view_modes(&mut new, &old.wb);
+        cmd::view::keep_zoom(&mut new, &old.wb);
+        new.saved = new.wb.clone();
+        new.uid = old.uid;
+        new.revision = old.revision + 1;
+        *old = new;
     }
     /// Closes a workbook and its windows; the most recently active remaining window comes forward.
     pub fn close_document(&mut self, i: usize) {

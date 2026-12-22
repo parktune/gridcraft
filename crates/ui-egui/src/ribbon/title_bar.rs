@@ -70,6 +70,15 @@ pub fn title_bar(app: &mut SheetApp, ui: &mut Ui) {
             {
                 app.run_or_alert("file.save", json!({}));
             }
+            let reloadable = gridcraft_engine::cmd::file::can_reload(&app.session).is_ok();
+            let color = if reloadable { t.text_dim } else { t.text_disabled };
+            let label = app.ui.language.tr("Reload from Disk");
+            let reload =
+                icon_button(ui, Icon::Reload, color, "Reload from Disk: read the file again after another program changed it", vec2(26.0, ch));
+            reload.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, reloadable, label));
+            if reload.clicked() && reloadable {
+                app.reload_from_disk();
+            }
             // The commands' own availability: there must be a step, and no undo group may be open on
             // the document (an action that spans several calls is still running).
             let can_undo = gridcraft_engine::cmd::can_undo(&app.session).is_ok();

@@ -66,6 +66,11 @@ impl WindowView {
     }
 }
 
+/// Shows `new`, the same workbook read again, on the sheet and selection `old` shows.
+pub(crate) fn keep_view(old: &DocState, new: &mut DocState) {
+    WindowView::capture(old).apply(new);
+}
+
 /// Which window a command from a script or agent acts on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Target {
