@@ -31,6 +31,7 @@ impl SheetApp {
         SheetApp {
             session,
             ui: UiState::default(),
+            pin_menu: None,
             chrome: Chrome::default(),
             views: HashMap::new(),
             editor: None,

@@ -156,6 +156,9 @@ pub struct UiState {
     /// [`INTERFACE_SCALE_MIN`]..=[`INTERFACE_SCALE_MAX`]; a malformed saved value reads as 100.
     #[serde(deserialize_with = "lenient_interface_scale")]
     pub interface_scale: u16,
+    /// Menu commands pinned to the title bar, left to right.
+    #[serde(deserialize_with = "ribbon::lenient_pins")]
+    pub pinned: Vec<ribbon::Pin>,
 }
 
 pub const INTERFACE_SCALE_MIN: u16 = 75;
@@ -192,6 +195,7 @@ impl Default for UiState {
             keytip_invoke_next: None,
             language: i18n::Language::En,
             interface_scale: 100,
+            pinned: vec![],
         }
     }
 }
@@ -259,6 +263,8 @@ pub(crate) type WorkbookSnapshot = Vec<(u64, std::sync::Arc<gridcraft_engine::mo
 pub struct SheetApp {
     pub session: Session,
     pub ui: UiState,
+    /// The open menu that pins a command to the title bar or unpins it.
+    pub pin_menu: Option<ribbon::PinMenu>,
     /// The window chrome to draw (see [`Chrome`]).
     pub chrome: Chrome,
     /// Scroll position per (window id, sheet uid): each sheet keeps its own when sheets are

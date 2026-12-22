@@ -357,6 +357,7 @@ impl SheetApp {
                     None => Err(format!("unknown language {code:?} (use one of {})", i18n::Language::code_list(", "))),
                 }
             }
+            "app.titleBar.pin" | "app.titleBar.unpin" | "app.titleBar.move" => crate::ribbon::title_bar_command(self, id, p)?,
             "app.language.english" => {
                 self.ui.language = i18n::Language::En;
                 self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();

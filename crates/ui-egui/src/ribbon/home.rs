@@ -3,6 +3,7 @@ use super::controls::{
     theme_colors,
 };
 use super::galleries::{cell_style_gallery, table_gallery};
+use super::pins;
 use super::{
     HAlign, Icon, Key, Modifiers, Rect, SheetApp, Style, Tokens, Ui, VAlign, big_button, big_split_button, color_palette, icon_button, json,
     keytip_table, small_button, small_split_button, split_button, theme, toggle_button, vec2,
@@ -209,6 +210,7 @@ pub(super) fn home(app: &mut SheetApp, ui: &mut Ui) {
                     if let Some(sequence) = keytip_table::item_letter_with(&prefix, "home.borders", &json!({"preset": preset})) {
                         keytip(app, ui, sequence, egui::pos2(item.rect.right() - 10.0, item.rect.center().y));
                     }
+                    pins::offer(app, &item, label, "home.borders", &json!({"preset": preset}));
                     if item.clicked() {
                         act(app, "home.borders", json!({"preset": preset}));
                     }
@@ -218,6 +220,7 @@ pub(super) fn home(app: &mut SheetApp, ui: &mut Ui) {
                 if let Some(sequence) = keytip_table::item_letter(&prefix, "dialog:formatCells") {
                     keytip(app, ui, sequence, egui::pos2(more.rect.right() - 10.0, more.rect.center().y));
                 }
+                pins::offer(app, &more, "More Borders…", "dialog:formatCells", &json!({"tab": "Border"}));
                 if more.clicked() {
                     app.open_dialog("formatCells", json!({"tab": "Border"}));
                 }
@@ -733,22 +736,13 @@ fn number_combo(app: &mut SheetApp, ui: &mut Ui, st: &Style) {
 }
 
 fn cf_menu(app: &mut SheetApp, ui: &mut Ui) {
-    let lang = app.ui.language;
     ui.menu_button("Highlight Cells Rules", |ui| {
         for (label, op) in [("Greater Than…", "greater"), ("Less Than…", "less"), ("Between…", "between"), ("Equal To…", "equal")] {
-            if ui.button(label).clicked() {
-                app.open_dialog("cfQuick", json!({"type": "cellIs", "operator": op, "title": label}));
-            }
+            pins::item(app, ui, label, "dialog:cfQuick", json!({"type": "cellIs", "operator": op, "title": label}));
         }
-        if ui.button("Text that Contains…").clicked() {
-            app.open_dialog("cfQuick", json!({"type": "containsText", "title": "Text that Contains"}));
-        }
-        if ui.button("A Date Occurring…").clicked() {
-            app.open_dialog("cfQuick", json!({"type": "timePeriod", "title": "A Date Occurring"}));
-        }
-        if ui.button("Duplicate Values…").clicked() {
-            act(app, "home.conditionalFormat", json!({"rule": {"type": "duplicate"}}));
-        }
+        pins::item(app, ui, "Text that Contains…", "dialog:cfQuick", json!({"type": "containsText", "title": "Text that Contains"}));
+        pins::item(app, ui, "A Date Occurring…", "dialog:cfQuick", json!({"type": "timePeriod", "title": "A Date Occurring"}));
+        pins::item(app, ui, "Duplicate Values…", "home.conditionalFormat", json!({"rule": {"type": "duplicate"}}));
     });
     ui.menu_button("Top/Bottom Rules", |ui| {
         menu_items(
@@ -768,9 +762,7 @@ fn cf_menu(app: &mut SheetApp, ui: &mut Ui) {
         for (label, c) in
             [("Blue", "#638EC6"), ("Green", "#63BE7B"), ("Red", "#F8696B"), ("Orange", "#FFB628"), ("Light Blue", "#008AEF"), ("Purple", "#D6007B")]
         {
-            if ui.button(label).clicked() {
-                act(app, "home.conditionalFormat", json!({"rule": {"type": "dataBar", "color": c}}));
-            }
+            pins::item(app, ui, label, "home.conditionalFormat", json!({"rule": {"type": "dataBar", "color": c}}));
         }
     });
     ui.menu_button("Color Scales", |ui| {
@@ -782,14 +774,10 @@ fn cf_menu(app: &mut SheetApp, ui: &mut Ui) {
             ("White - Green", vec!["#FCFCFF", "#63BE7B"]),
             ("White - Red", vec!["#FCFCFF", "#F8696B"]),
         ] {
-            if ui.button(label).clicked() {
-                act(app, "home.conditionalFormat", json!({"rule": {"type": "colorScale", "colors": cols}}));
-            }
+            pins::item(app, ui, label, "home.conditionalFormat", json!({"rule": {"type": "colorScale", "colors": cols}}));
         }
         ui.separator();
-        if ui.button(lang.tr("More Rules…")).clicked() {
-            app.open_dialog("newFormattingRule", json!({"style": "3color"}));
-        }
+        pins::item(app, ui, "More Rules…", "dialog:newFormattingRule", json!({"style": "3color"}));
     });
     ui.menu_button("Icon Sets", |ui| {
         for (label, set) in [
@@ -800,15 +788,11 @@ fn cf_menu(app: &mut SheetApp, ui: &mut Ui) {
             ("5 Arrows", "5Arrows"),
             ("5 Quarters", "5Quarters"),
         ] {
-            if ui.button(label).clicked() {
-                act(app, "home.conditionalFormat", json!({"rule": {"type": "iconSet", "set": set}}));
-            }
+            pins::item(app, ui, label, "home.conditionalFormat", json!({"rule": {"type": "iconSet", "set": set}}));
         }
     });
     ui.separator();
-    if ui.button("New Rule…").clicked() {
-        app.open_dialog("newFormattingRule", json!({}));
-    }
+    pins::item(app, ui, "New Rule…", "dialog:newFormattingRule", json!({}));
     ui.menu_button("Clear Rules", |ui| {
         menu_items(
             app,
@@ -819,9 +803,7 @@ fn cf_menu(app: &mut SheetApp, ui: &mut Ui) {
             ],
         );
     });
-    if ui.button("Manage Rules…").clicked() {
-        app.open_dialog("manageRules", json!({}));
-    }
+    pins::item(app, ui, "Manage Rules…", "dialog:manageRules", json!({}));
 }
 
 #[cfg(test)]

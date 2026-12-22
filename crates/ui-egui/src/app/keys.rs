@@ -8,6 +8,7 @@ impl SheetApp {
             && self.message.is_none()
             && self.name_box.is_none()
             && !ctx.text_edit_focused()
+            && self.pin_menu.is_none()
             && self.grid.context_menu.is_none()
             && self.grid.object_menu.is_none()
             && self.grid.header_menu.is_none()

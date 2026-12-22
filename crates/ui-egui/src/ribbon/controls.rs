@@ -293,14 +293,9 @@ pub(super) fn menu_items(app: &mut SheetApp, ui: &mut Ui, items: &[(&str, &str, 
                 i.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
                 i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
             });
-            if let Some(d) = id.strip_prefix("dialog:") {
-                app.open_dialog(d, p.clone());
-            } else if *id == "edit.paste" {
-                app.paste_from_clipboard();
-            } else {
-                act(app, id, p.clone());
-            }
+            super::pins::run(app, id, p.clone());
         }
+        super::pins::offer(app, &response, label, id, p);
         buttons.push(response);
     }
     menu_focus(app, ui, &buttons);

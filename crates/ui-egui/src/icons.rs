@@ -68,6 +68,12 @@ pub enum Icon {
     Insert,
     Delete,
     Format,
+    AutofitColumn,
+    AutofitRow,
+    InsertRow,
+    InsertColumn,
+    DeleteRow,
+    DeleteColumn,
     Sum,
     FillDown,
     Eraser,
@@ -307,6 +313,38 @@ pub fn paint_on_sheet(p: &Painter, rect: Rect, icon: Icon, c: Color32) {
     paint_with(p, rect, icon, c, &Palette::of(&Tokens::light()));
 }
 
+/// Draws the icons that fit, insert and delete rows and columns.
+fn rows_and_columns(g: &G, icon: Icon, c: Color32, pal: &Palette) {
+    if matches!(icon, Icon::AutofitColumn | Icon::AutofitRow) {
+        // A column (or row) between two edges, with an arrow reaching to both.
+        let at = |x: f32, y: f32| if icon == Icon::AutofitColumn { (x, y) } else { (y, x) };
+        let blue = pal.cat(Cat::Blue);
+        g.stroke(&[at(2.0, 2.0), at(2.0, 14.0)], c);
+        g.stroke(&[at(14.0, 2.0), at(14.0, 14.0)], c);
+        g.stroke(&[at(4.5, 8.0), at(11.5, 8.0)], blue);
+        g.poly(&[at(3.0, 8.0), at(6.0, 5.5), at(6.0, 10.5)], blue);
+        g.poly(&[at(13.0, 8.0), at(10.0, 5.5), at(10.0, 10.5)], blue);
+        return;
+    }
+    // The new (or removed) row or column between its neighbours, with a plus or a cross.
+    let at = |x: f32, y: f32| if matches!(icon, Icon::InsertRow | Icon::DeleteRow) { (x, y) } else { (y, x) };
+    for y in [2.5, 13.5] {
+        g.stroke(&[at(1.5, y), at(14.5, y)], c);
+    }
+    for x in [1.5, 14.5] {
+        g.stroke(&[at(x, 5.0), at(x, 11.0)], c.gamma_multiply(0.45));
+    }
+    if matches!(icon, Icon::InsertRow | Icon::InsertColumn) {
+        let green = pal.cat(Cat::Green);
+        g.line(&[(8.0, 5.0), (8.0, 11.0)], green, 1.6);
+        g.line(&[(5.0, 8.0), (11.0, 8.0)], green, 1.6);
+    } else {
+        let red = pal.cat(Cat::Red);
+        g.line(&[(5.5, 5.5), (10.5, 10.5)], red, 1.6);
+        g.line(&[(10.5, 5.5), (5.5, 10.5)], red, 1.6);
+    }
+}
+
 /// Draws `icon` into `rect` (square-ish), in colour `c`, with palette `pal`.
 fn paint_with(p: &Painter, rect: Rect, icon: Icon, c: Color32, pal: &Palette) {
     let side = rect.width().min(rect.height());
@@ -510,6 +548,9 @@ fn paint_with(p: &Painter, rect: Rect, icon: Icon, c: Color32, pal: &Palette) {
                 Stroke::new(1.2, c),
             ));
             g.poly(&[(x(2.5), 7.5), (x(6.5), 4.5), (x(6.5), 9.5)], c);
+        }
+        Icon::AutofitColumn | Icon::AutofitRow | Icon::InsertRow | Icon::InsertColumn | Icon::DeleteRow | Icon::DeleteColumn => {
+            rows_and_columns(&g, icon, c, pal);
         }
         Icon::Reload => {
             // An open circle whose upper right end carries the arrow head.

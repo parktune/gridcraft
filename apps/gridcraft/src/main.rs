@@ -57,6 +57,8 @@ struct App {
     nightly: nightly_session::Shared,
     /// Whether this window already told the user the previous session did not finish.
     nightly_notice_shown: bool,
+    /// The title bar's pinned commands as last saved.
+    saved_pins: Vec<gridcraft_ui_egui::ribbon::Pin>,
 }
 
 impl eframe::App for App {
@@ -94,6 +96,10 @@ impl eframe::App for App {
         gridcraft_ui_egui::framework::before_ui(ui.ctx(), &*frame);
         let windows = &mut self.windows;
         self.app.with_agent_input(|app| windows.show(app, ui));
+        if self.app.ui.pinned != self.saved_pins {
+            self.saved_pins.clone_from(&self.app.ui.pinned);
+            save_pins(&self.saved_pins);
+        }
     }
     fn on_exit(&mut self) {
         print::finish_pending_jobs();
@@ -218,6 +224,21 @@ fn load_prefs(app: &mut SheetApp) {
     }
 }
 
+/// Saves the pinned commands into `ui.json` at once, leaving the other preferences for exit.
+fn save_pins(pins: &[gridcraft_ui_egui::ribbon::Pin]) {
+    if !prefs_enabled() {
+        return;
+    }
+    let Some(dir) = config_dir() else { return };
+    let path = dir.join("ui.json");
+    let mut ui = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).filter(serde_json::Value::is_object).unwrap_or(json!({}));
+    ui["pinned"] = json!(pins);
+    let written = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, format!("{ui:#}")));
+    if let Err(error) = written {
+        log::warn!("could not save the pinned commands: {error}");
+    }
+}
+
 /// Persist interface preferences and deliberate engine choices; session-only overrides are excluded.
 fn save_prefs(app: &SheetApp) {
     if !prefs_enabled() {
@@ -228,7 +249,13 @@ fn save_prefs(app: &SheetApp) {
         log::warn!("could not create the settings folder {}: {error}", dir.display());
         return;
     }
-    for (name, bytes) in [("ui.json", serde_json::to_vec_pretty(&app.ui)), ("prefs.json", serde_json::to_vec_pretty(&app.session.prefs))] {
+    // Pinned commands are saved as they change (`save_pins`). Another GridCraft may have changed
+    // them since this one started, so the saved ones stay.
+    let mut ui = app.ui.clone();
+    if let Some(saved) = std::fs::read(dir.join("ui.json")).ok().and_then(|b| serde_json::from_slice::<gridcraft_ui_egui::UiState>(&b).ok()) {
+        ui.pinned = saved.pinned;
+    }
+    for (name, bytes) in [("ui.json", serde_json::to_vec_pretty(&ui)), ("prefs.json", serde_json::to_vec_pretty(&app.session.prefs))] {
         match bytes {
             Ok(bytes) => {
                 if let Err(error) = std::fs::write(dir.join(name), bytes) {
@@ -755,6 +782,7 @@ fn main() -> eframe::Result<()> {
                 }
                 let windows = DocWindows::new(&mut app, window_builder.clone(), DocWindows::platform_quits_with_last_window());
                 Ok(Box::new(App {
+                    saved_pins: app.ui.pinned.clone(),
                     app,
                     windows,
                     #[cfg(target_os = "macos")]

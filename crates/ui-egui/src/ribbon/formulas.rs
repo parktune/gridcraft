@@ -1,4 +1,5 @@
 use super::controls::{act, anchor_keytip, control_keytip, invoke, keytip, menu_items, popup_command, sep};
+use super::pins;
 use super::{Cat, Icon, SheetApp, Tokens, Ui, big_button, big_split_button, json, keytip_table, small_button, small_split_button};
 use crate::function_library;
 use crate::icons::FnGlyph;
@@ -138,9 +139,7 @@ pub(super) fn formulas(app: &mut SheetApp, ui: &mut Ui) {
             if !names.is_empty() {
                 ui.separator();
             }
-            if ui.button(app.ui.language.tr("Paste Names…")).clicked() {
-                app.open_dialog("pasteName", json!({}));
-            }
+            pins::item(app, ui, "Paste Names…", "dialog:pasteName", json!({}));
         });
         let __k = small_button(ui, Icon::Table, "Create from Selection", "Create from Selection", false);
         control_keytip(app, ui, &__k, "dialog:createFromSelection");
@@ -177,17 +176,12 @@ pub(super) fn formulas(app: &mut SheetApp, ui: &mut Ui) {
         }
         egui::Popup::menu(&ec_arrow).show(|ui| {
             let lang = app.ui.language;
-            if ui.button(format!("{}…", lang.tr("Error Checking"))).clicked() {
+            let check = ui.button(format!("{}…", lang.tr("Error Checking")));
+            pins::offer(app, &check, "Error Checking", "dialog:errorChecking", &json!({}));
+            if check.clicked() {
                 app.open_dialog("errorChecking", json!({}));
             }
-            // A cell without an error, or one its error starts in without references, has no
-            // arrows: the ones shown stay.
-            if ui.button(lang.tr("Trace Error")).clicked()
-                && let Ok(r) = app.run("formulas.traceError", json!({}))
-                && r["arrows"].as_array().is_some_and(|a| !a.is_empty())
-            {
-                app.grid.trace = crate::grid::Trace::new(app, r);
-            }
+            pins::item(app, ui, "Trace Error", "formulas.traceError", json!({}));
             let circular = circular_references(app);
             ui.add_enabled_ui(!circular.is_empty(), |ui| {
                 ui.menu_button(lang.tr("Circular References"), |ui| {

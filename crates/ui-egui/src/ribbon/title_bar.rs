@@ -1,4 +1,5 @@
 use super::controls::{act, control_keytip};
+use super::pins;
 use super::{Color32, Icon, Sense, SheetApp, Stroke, StrokeKind, Tokens, Ui, icon_button, json, pos2, small_button, theme, theme_choices, vec2};
 
 /// macOS draws the window into the title bar (`with_fullsize_content_view`) and AppKit paints the
@@ -110,8 +111,13 @@ pub fn title_bar(app: &mut SheetApp, ui: &mut Ui) {
             if redo.clicked() && can_redo {
                 app.run_or_alert("edit.redo", json!({}));
             }
+            // The title is centred in the window: the pinned buttons stop short of it.
+            let title = app.session.active().map(|d| d.display_title()).unwrap_or_default();
+            let title_w = ui.painter().layout_no_wrap(title, theme::ui_bold(13.0), t.text).size().x.min(PINNED_TITLE_ROOM);
+            let pinned = pins::buttons(app, ui, ch, rect.center().x - title_w / 2.0 - TITLE_GAP);
             let more = icon_button(ui, Icon::More, t.text_dim, "More commands", vec2(26.0, ch));
             egui::Popup::menu(&more).show(|ui| {
+                pins::overflow(app, ui, pinned);
                 for (label, id) in [
                     ("New Workbook", "file.new"),
                     ("Open…", "file.open"),
@@ -119,13 +125,9 @@ pub fn title_bar(app: &mut SheetApp, ui: &mut Ui) {
                     ("Sort A to Z", "data.sortAscending"),
                     ("Calculate Now", "formulas.calculateNow"),
                 ] {
-                    if ui.button(label).clicked() {
-                        app.run_or_alert(id, json!({}));
-                    }
+                    pins::item(app, ui, label, id, json!({}));
                 }
-                if ui.button("Print…").clicked() {
-                    app.print_now(json!({}));
-                }
+                pins::item(app, ui, "Print…", "file.print", json!({}));
             });
             let left_end = ui.min_rect().right();
             let right = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -175,6 +177,7 @@ pub fn title_bar(app: &mut SheetApp, ui: &mut Ui) {
             paint_title(ui, rect.center(), &title, dirty, max_w, t.text);
         });
     });
+    pins::pin_menu(app, ui.ctx());
 }
 
 /// Lay out the title truncated to fit `max_w` together with the unsaved marker (when `dirty`).
@@ -192,6 +195,9 @@ fn title_galleys(
     job.wrap = egui::text::TextWrapping::truncate_at_width((max_w - dot_w).max(0.0));
     (painter.layout_job(job), dot)
 }
+
+/// The most title width kept clear of the pinned buttons; a longer title is cut with "…".
+const PINNED_TITLE_ROOM: f32 = 240.0;
 
 /// Gap kept between the title and the controls beside it.
 const TITLE_GAP: f32 = 12.0;

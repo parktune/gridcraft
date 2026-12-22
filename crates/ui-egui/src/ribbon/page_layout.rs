@@ -1,4 +1,5 @@
 use super::controls::{act, anchor_keytip, checkbox_on, control_keytip, invoke, keytip, menu_items, sep};
+use super::pins;
 use super::{Color32, Icon, Sense, SheetApp, Tokens, Ui, big_button, json, keytip_table, vec2};
 
 pub(super) fn page_layout(app: &mut SheetApp, ui: &mut Ui) {
@@ -11,9 +12,7 @@ pub(super) fn page_layout(app: &mut SheetApp, ui: &mut Ui) {
                     let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
                     ui.painter().rect_filled(r, 1.0, Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, *c as u8));
                 }
-                if ui.button(name).clicked() {
-                    act(app, "pageLayout.theme", json!({"name": name}));
-                }
+                pins::item(app, ui, name, "pageLayout.theme", json!({"name": name}));
             });
         }
     });
@@ -53,6 +52,7 @@ pub(super) fn page_layout(app: &mut SheetApp, ui: &mut Ui) {
         egui::ScrollArea::vertical().vertical_scroll_bar_label(lang.tr("Paper Size")).show(ui, |ui| {
             for (paper, _, _) in gridcraft_engine::model::paper::PAPERS {
                 let row = ui.button(lang.tr(paper));
+                pins::offer(app, &row, paper, "pageLayout.size", &json!({"paper": paper}));
                 if row.gained_focus() && !ui.clip_rect().contains_rect(row.rect) {
                     row.scroll_to_me(None);
                 }
